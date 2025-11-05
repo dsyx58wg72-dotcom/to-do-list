@@ -1,0 +1,1218 @@
+<html lang="zh-CN"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>日历时间轴计划</title>
+  <!-- Tailwind CSS v3 -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Font Awesome -->
+  <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script>
+  <!-- Tailwind 配置 -->
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            primary: '#3b82f6',
+            secondary: '#64748b',
+            success: '#22c55e',
+            warning: '#f59e0b',
+            danger: '#ef4444',
+            light: '#f8fafc',
+            dark: '#1e293b'
+          },
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif']
+          },
+          boxShadow: {
+            'card': '0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06)',
+            'card-hover': '0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05)'
+          }
+        }
+      }
+    }
+  </script>
+  <style type="text/tailwindcss">
+    @layer utilities {
+      .glass-effect {
+        @apply bg-white bg-opacity-80 backdrop-blur-md;
+      }
+      .card-transition {
+        @apply transition-all duration-300 ease-in-out;
+      }
+      .timeline-line {
+        @apply absolute left-4 top-0 h-full w-0.5 bg-gray-200;
+      }
+      .timeline-dot {
+        @apply absolute left-4 top-5 w-4 h-4 rounded-full -ml-2 border-2 border-white;
+      }
+      .priority-high {
+        @apply border-l-4 border-danger;
+      }
+      .priority-medium {
+        @apply border-l-4 border-warning;
+      }
+      .priority-low {
+        @apply border-l-4 border-success;
+      }
+      .calendar-day {
+        @apply h-24 p-2 border border-gray-200 transition-all duration-200 hover:bg-blue-50;
+      }
+      .calendar-day-today {
+        @apply bg-blue-100 font-bold;
+      }
+      .calendar-day-selected {
+        @apply bg-blue-200;
+      }
+      .calendar-day-with-tasks {
+        @apply relative;
+      }
+      .calendar-day-with-tasks::after {
+        content: '';
+        @apply absolute bottom-2 left-1/2 transform -translate-x-1/2 w-1 h-1 rounded-full bg-primary;
+      }
+      .task-card {
+        @apply relative pl-8 pr-4 py-3 mb-3 rounded-lg bg-white shadow-card card-transition hover:shadow-card-hover cursor-pointer;
+      }
+      .task-card-active {
+        @apply ring-2 ring-primary;
+      }
+      .scrollbar-thin {
+        scrollbar-width: thin;
+      }
+      .scrollbar-thin::-webkit-scrollbar {
+        width: 6px;
+      }
+      .scrollbar-thin::-webkit-scrollbar-track {
+        @apply bg-gray-100;
+      }
+      .scrollbar-thin::-webkit-scrollbar-thumb {
+        @apply bg-gray-300 rounded-full;
+      }
+      .scrollbar-thin::-webkit-scrollbar-thumb:hover {
+        @apply bg-gray-400;
+      }
+    }
+  </style>
+</head>
+<body class="bg-gray-50 text-gray-800 min-h-screen">
+  <!-- 顶部导航栏 -->
+  <header class="glass-effect sticky top-0 z-50 shadow-sm">
+    <div class="container mx-auto px-4 py-3 flex items-center justify-between">
+      <div class="flex items-center space-x-2">
+        <i class="fa fa-calendar text-primary text-2xl"></i>
+        <h1 class="text-xl font-bold text-primary">日历时间轴计划</h1>
+      </div>
+      
+      <!-- 搜索框 -->
+      <div class="relative flex-1 max-w-md mx-4">
+        <input type="text" id="search-input" placeholder="搜索日期（如2025-03-23）或任务..." class="w-full pl-10 pr-4 py-2 rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent">
+        <i class="fa fa-search absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400"></i>
+      </div>
+      
+      <!-- 右侧按钮组 -->
+      <div class="flex items-center space-x-3">
+        <button id="add-task-btn" class="flex items-center space-x-1 px-4 py-2 bg-primary text-white rounded-lg hover:bg-blue-600 transition-colors">
+          <i class="fa fa-plus"></i>
+          <span>添加任务</span>
+        </button>
+        <button id="view-toggle" class="p-2 rounded-lg hover:bg-gray-200 transition-colors">
+          <i class="fa fa-th-large"></i>
+        </button>
+        <button id="settings-btn" class="p-2 rounded-lg hover:bg-gray-200 transition-colors">
+          <i class="fa fa-cog"></i>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主内容区 -->
+  <main class="container mx-auto px-4 py-6">
+    <div class="grid grid-cols-1 lg:grid-cols-4 gap-6">
+      <!-- 左侧日历区域 -->
+      <div class="lg:col-span-1">
+        <div class="bg-white rounded-xl shadow-sm p-4 mb-6">
+          <!-- 日历导航 -->
+          <div class="flex items-center justify-between mb-4">
+            <button id="prev-month" class="p-2 rounded-lg hover:bg-gray-100 transition-colors">
+              <i class="fa fa-chevron-left"></i>
+            </button>
+            <h2 id="current-month" class="text-lg font-semibold"></h2>
+            <button id="next-month" class="p-2 rounded-lg hover:bg-gray-100 transition-colors">
+              <i class="fa fa-chevron-right"></i>
+            </button>
+          </div>
+          
+          <!-- 日历星期标题 -->
+          <div class="grid grid-cols-7 gap-1 mb-2 text-center text-sm font-medium text-gray-500">
+            <div>日</div>
+            <div>一</div>
+            <div>二</div>
+            <div>三</div>
+            <div>四</div>
+            <div>五</div>
+            <div>六</div>
+          </div>
+          
+          <!-- 日历日期网格 -->
+          <div id="calendar-grid" class="grid grid-cols-7 gap-1">
+            <!-- 日历日期将通过JavaScript动态生成 -->
+          </div>
+        </div>
+        
+        <!-- 完成度统计 -->
+        <div class="bg-white rounded-xl shadow-sm p-4">
+          <h3 class="text-lg font-semibold mb-4">完成度统计</h3>
+          <div class="h-48">
+            <canvas id="completion-chart"></canvas>
+          </div>
+        </div>
+      </div>
+      
+      <!-- 中间时间轴区域 -->
+      <div class="lg:col-span-2">
+        <div class="bg-white rounded-xl shadow-sm p-4 h-full">
+          <div class="flex items-center justify-between mb-6">
+            <h2 id="selected-date-title" class="text-xl font-semibold"></h2>
+            <div class="flex items-center space-x-2">
+              <button id="prev-day" class="p-2 rounded-lg hover:bg-gray-100 transition-colors">
+                <i class="fa fa-chevron-left"></i>
+              </button>
+              <button id="today-btn" class="px-3 py-1 text-sm bg-primary text-white rounded-lg hover:bg-blue-600 transition-colors">
+                今天
+              </button>
+              <button id="next-day" class="p-2 rounded-lg hover:bg-gray-100 transition-colors">
+                <i class="fa fa-chevron-right"></i>
+              </button>
+            </div>
+          </div>
+          
+          <!-- 时间轴 -->
+          <div class="relative">
+            <!-- 时间轴线 -->
+            <div class="timeline-line"></div>
+            
+            <!-- 时间段标签 -->
+            <div class="absolute left-0 top-0 bottom-0 w-12 text-right pr-3 py-5">
+              <div class="h-16 text-sm text-gray-500">9:00</div>
+              <div class="h-16 text-sm text-gray-500">10:00</div>
+              <div class="h-16 text-sm text-gray-500">11:00</div>
+              <div class="h-16 text-sm text-gray-500">12:00</div>
+              <div class="h-16 text-sm text-gray-500">13:00</div>
+              <div class="h-16 text-sm text-gray-500">14:00</div>
+              <div class="h-16 text-sm text-gray-500">15:00</div>
+              <div class="h-16 text-sm text-gray-500">16:00</div>
+              <div class="h-16 text-sm text-gray-500">17:00</div>
+            </div>
+            
+            <!-- 任务区域 -->
+            <div id="tasks-container" class="ml-12 pt-5 min-h-[576px]">
+              <!-- 任务将通过JavaScript动态生成 -->
+              <div id="no-tasks-message" class="text-center text-gray-400 py-10">
+                <i class="fa fa-calendar-o text-4xl mb-3"></i>
+                <p>今天没有任务，点击"添加任务"开始规划</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      
+      <!-- 右侧任务详情面板 -->
+      <div class="lg:col-span-1">
+        <div id="task-detail-panel" class="bg-white rounded-xl shadow-sm p-4 h-full">
+          <h3 class="text-lg font-semibold mb-4">任务详情</h3>
+          
+          <!-- 无任务选中状态 -->
+          <div id="no-task-selected" class="text-center text-gray-400 py-10">
+            <i class="fa fa-tasks text-4xl mb-3"></i>
+            <p>请在时间轴中选择一个任务</p>
+          </div>
+          
+          <!-- 任务详情表单 -->
+          <div id="task-form" class="hidden">
+            <div class="mb-4">
+              <label for="task-title" class="block text-sm font-medium text-gray-700 mb-1">任务标题</label>
+              <input type="text" id="task-title" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent">
+            </div>
+            
+            <div class="grid grid-cols-2 gap-4 mb-4">
+              <div>
+                <label for="task-start-time" class="block text-sm font-medium text-gray-700 mb-1">开始时间</label>
+                <input type="time" id="task-start-time" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent">
+              </div>
+              <div>
+                <label for="task-end-time" class="block text-sm font-medium text-gray-700 mb-1">结束时间</label>
+                <input type="time" id="task-end-time" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent">
+              </div>
+            </div>
+            
+            <div class="mb-4">
+              <label for="task-description" class="block text-sm font-medium text-gray-700 mb-1">任务描述</label>
+              <textarea id="task-description" rows="3" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent"></textarea>
+            </div>
+            
+            <div class="mb-4">
+              <label for="task-priority" class="block text-sm font-medium text-gray-700 mb-1">优先级</label>
+              <select id="task-priority" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent">
+                <option value="low">低</option>
+                <option value="medium">中</option>
+                <option value="high">高</option>
+              </select>
+            </div>
+            
+            <div class="mb-6">
+              <label for="task-status" class="block text-sm font-medium text-gray-700 mb-1">状态</label>
+              <select id="task-status" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent">
+                <option value="pending">待完成</option>
+                <option value="in-progress">进行中</option>
+                <option value="completed">已完成</option>
+              </select>
+            </div>
+            
+            <div class="flex space-x-3">
+              <button id="save-task-btn" class="flex-1 px-4 py-2 bg-primary text-white rounded-lg hover:bg-blue-600 transition-colors">
+                保存
+              </button>
+              <button id="delete-task-btn" class="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 transition-colors">
+                删除
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- 添加任务模态框 -->
+  <div id="add-task-modal" class="fixed inset-0 z-50 hidden">
+    <div class="absolute inset-0 bg-black bg-opacity-50 backdrop-blur-sm"></div>
+    <div class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 w-full max-w-md">
+      <div class="bg-white rounded-xl shadow-lg p-6">
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-xl font-semibold">添加新任务</h3>
+          <button id="close-modal-btn" class="p-2 rounded-full hover:bg-gray-100 transition-colors">
+            <i class="fa fa-times"></i>
+          </button>
+        </div>
+        
+        <div class="mb-4">
+          <label for="new-task-title" class="block text-sm font-medium text-gray-700 mb-1">任务标题</label>
+          <input type="text" id="new-task-title" placeholder="例如：上午9点开会" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent">
+        </div>
+        
+        <div class="grid grid-cols-2 gap-4 mb-4">
+          <div>
+            <label for="new-task-start-time" class="block text-sm font-medium text-gray-700 mb-1">开始时间</label>
+            <input type="time" id="new-task-start-time" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent">
+          </div>
+          <div>
+            <label for="new-task-end-time" class="block text-sm font-medium text-gray-700 mb-1">结束时间</label>
+            <input type="time" id="new-task-end-time" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent">
+          </div>
+        </div>
+        
+        <div class="mb-4">
+          <label for="new-task-description" class="block text-sm font-medium text-gray-700 mb-1">任务描述</label>
+          <textarea id="new-task-description" rows="3" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent"></textarea>
+        </div>
+        
+        <div class="mb-6">
+          <label for="new-task-priority" class="block text-sm font-medium text-gray-700 mb-1">优先级</label>
+          <select id="new-task-priority" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent">
+            <option value="low">低</option>
+            <option value="medium">中</option>
+            <option value="high">高</option>
+          </select>
+        </div>
+        
+        <div class="flex justify-end space-x-3">
+          <button id="cancel-task-btn" class="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 transition-colors">
+            取消
+          </button>
+          <button id="confirm-task-btn" class="px-4 py-2 bg-primary text-white rounded-lg hover:bg-blue-600 transition-colors">
+            添加
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 冲突提示模态框 -->
+  <div id="conflict-modal" class="fixed inset-0 z-50 hidden">
+    <div class="absolute inset-0 bg-black bg-opacity-50 backdrop-blur-sm"></div>
+    <div class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 w-full max-w-md">
+      <div class="bg-white rounded-xl shadow-lg p-6">
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-xl font-semibold text-danger">
+            <i class="fa fa-exclamation-triangle mr-2"></i>任务时间冲突
+          </h3>
+          <button id="close-conflict-modal-btn" class="p-2 rounded-full hover:bg-gray-100 transition-colors">
+            <i class="fa fa-times"></i>
+          </button>
+        </div>
+        
+        <p class="mb-4">您的任务与以下任务时间重叠：</p>
+        
+        <div id="conflicting-tasks-list" class="mb-6 space-y-3">
+          <!-- 冲突任务将通过JavaScript动态生成 -->
+        </div>
+        
+        <div class="flex justify-end space-x-3">
+          <button id="ignore-conflict-btn" class="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 transition-colors">
+            忽略并保存
+          </button>
+          <button id="adjust-time-btn" class="px-4 py-2 bg-primary text-white rounded-lg hover:bg-blue-600 transition-colors">
+            调整时间
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 自动识别提示模态框 -->
+  <div id="auto-detect-modal" class="fixed inset-0 z-50 hidden">
+    <div class="absolute inset-0 bg-black bg-opacity-50 backdrop-blur-sm"></div>
+    <div class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 w-full max-w-md">
+      <div class="bg-white rounded-xl shadow-lg p-6">
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-xl font-semibold text-primary">
+            <i class="fa fa-magic mr-2"></i>自动识别任务
+          </h3>
+          <button id="close-auto-detect-modal-btn" class="p-2 rounded-full hover:bg-gray-100 transition-colors">
+            <i class="fa fa-times"></i>
+          </button>
+        </div>
+        
+        <p class="mb-4">我们检测到您可能想添加以下任务：</p>
+        
+        <div id="detected-task-info" class="mb-6 p-4 bg-blue-50 rounded-lg">
+          <p class="font-medium">任务：<span id="detected-task-title"></span></p>
+          <p class="text-gray-600">日期：<span id="detected-task-date"></span></p>
+        </div>
+        
+        <div class="flex justify-end space-x-3">
+          <button id="reject-detection-btn" class="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 transition-colors">
+            取消
+          </button>
+          <button id="accept-detection-btn" class="px-4 py-2 bg-primary text-white rounded-lg hover:bg-blue-600 transition-colors">
+            确认添加
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // 全局变量
+    let currentDate = new Date();
+    let selectedDate = new Date();
+    let tasks = JSON.parse(localStorage.getItem('tasks')) || [];
+    let selectedTaskId = null;
+    let completionChart = null;
+    
+    // DOM元素
+    const calendarGrid = document.getElementById('calendar-grid');
+    const currentMonthElement = document.getElementById('current-month');
+    const selectedDateTitle = document.getElementById('selected-date-title');
+    const tasksContainer = document.getElementById('tasks-container');
+    const noTasksMessage = document.getElementById('no-tasks-message');
+    const noTaskSelected = document.getElementById('no-task-selected');
+    const taskForm = document.getElementById('task-form');
+    const addTaskModal = document.getElementById('add-task-modal');
+    const conflictModal = document.getElementById('conflict-modal');
+    const autoDetectModal = document.getElementById('auto-detect-modal');
+    const conflictingTasksList = document.getElementById('conflicting-tasks-list');
+    const searchInput = document.getElementById('search-input');
+    
+    // 初始化应用
+    function initApp() {
+      renderCalendar();
+      renderTasks();
+      initEventListeners();
+      initCompletionChart();
+    }
+    
+    // 渲染日历
+    function renderCalendar() {
+      const year = currentDate.getFullYear();
+      const month = currentDate.getMonth();
+      
+      // 更新当前月份标题
+      currentMonthElement.textContent = `${year}年${month + 1}月`;
+      
+      // 清空日历网格
+      calendarGrid.innerHTML = '';
+      
+      // 获取当月第一天是星期几（0-6，0表示星期日）
+      const firstDayOfMonth = new Date(year, month, 1).getDay();
+      
+      // 获取当月的天数
+      const daysInMonth = new Date(year, month + 1, 0).getDate();
+      
+      // 添加空白格子（上个月的日期）
+      for (let i = 0; i < firstDayOfMonth; i++) {
+        const emptyDay = document.createElement('div');
+        emptyDay.className = 'h-24 p-2 border border-gray-100 bg-gray-50';
+        calendarGrid.appendChild(emptyDay);
+      }
+      
+      // 添加当月的日期
+      for (let day = 1; day <= daysInMonth; day++) {
+        const dateElement = document.createElement('div');
+        const date = new Date(year, month, day);
+        const dateStr = formatDate(date);
+        
+        // 检查是否是今天
+        const isToday = isSameDay(date, new Date());
+        
+        // 检查是否是选中的日期
+        const isSelected = isSameDay(date, selectedDate);
+        
+        // 检查该日期是否有任务
+        const hasTasks = tasks.some(task => task.date === dateStr);
+        
+        // 设置日期元素的类
+        let dayClasses = 'calendar-day';
+        if (isToday) dayClasses += ' calendar-day-today';
+        if (isSelected) dayClasses += ' calendar-day-selected';
+        if (hasTasks) dayClasses += ' calendar-day-with-tasks';
+        
+        dateElement.className = dayClasses;
+        dateElement.textContent = day;
+        
+        // 添加点击事件
+        dateElement.addEventListener('click', () => {
+          selectedDate = date;
+          renderCalendar();
+          renderTasks();
+        });
+        
+        calendarGrid.appendChild(dateElement);
+      }
+    }
+    
+    // 渲染任务
+    function renderTasks() {
+      const dateStr = formatDate(selectedDate);
+      const dayTasks = tasks.filter(task => task.date === dateStr);
+      
+      // 更新选中日期标题
+      selectedDateTitle.textContent = formatDateForDisplay(selectedDate);
+      
+      // 清空任务容器
+      tasksContainer.innerHTML = '';
+      
+      // 显示或隐藏"无任务"消息
+      if (dayTasks.length === 0) {
+        noTasksMessage.classList.remove('hidden');
+      } else {
+        noTasksMessage.classList.add('hidden');
+        
+        // 按开始时间排序任务
+        dayTasks.sort((a, b) => {
+          return a.startTime.localeCompare(b.startTime);
+        });
+        
+        // 添加任务到时间轴
+        dayTasks.forEach(task => {
+          const taskElement = createTaskElement(task);
+          tasksContainer.appendChild(taskElement);
+        });
+      }
+      
+      // 更新完成度图表
+      updateCompletionChart();
+    }
+    
+    // 创建任务元素
+    function createTaskElement(task) {
+      const taskElement = document.createElement('div');
+      taskElement.className = `task-card priority-${task.priority}`;
+      
+      // 检查是否是选中的任务
+      if (selectedTaskId === task.id) {
+        taskElement.classList.add('task-card-active');
+      }
+      
+      // 设置任务元素的高度（基于时间长度）
+      const startHour = parseInt(task.startTime.split(':')[0]);
+      const endHour = parseInt(task.endTime.split(':')[0]);
+      const height = (endHour - startHour) * 64; // 每个小时64px高度
+      taskElement.style.height = `${height}px`;
+      
+      // 设置任务元素的位置（基于开始时间）
+      const topPosition = (startHour - 9) * 64; // 从9点开始计算
+      taskElement.style.marginTop = `${topPosition}px`;
+      
+      // 创建任务内容
+      taskElement.innerHTML = `
+        <div class="timeline-dot bg-${getPriorityColor(task.priority)}"></div>
+        <div class="flex justify-between items-start mb-1">
+          <h4 class="font-medium">${task.title}</h4>
+          <span class="text-xs px-2 py-0.5 rounded-full ${getStatusClass(task.status)}">${getStatusText(task.status)}</span>
+        </div>
+        <p class="text-sm text-gray-500">${task.startTime} - ${task.endTime}</p>
+        ${task.description ? `<p class="text-sm mt-1 line-clamp-2">${task.description}</p>` : ''}
+      `;
+      
+      // 添加点击事件
+      taskElement.addEventListener('click', () => {
+        selectTask(task.id);
+      });
+      
+      return taskElement;
+    }
+    
+    // 选择任务
+    function selectTask(taskId) {
+      selectedTaskId = taskId;
+      
+      // 更新任务元素的选中状态
+      document.querySelectorAll('.task-card').forEach(el => {
+        el.classList.remove('task-card-active');
+      });
+      
+      const selectedTaskElement = document.querySelector(`.task-card[data-id="${taskId}"]`);
+      if (selectedTaskElement) {
+        selectedTaskElement.classList.add('task-card-active');
+      }
+      
+      // 获取任务详情
+      const task = tasks.find(t => t.id === taskId);
+      
+      if (task) {
+        // 显示任务详情表单
+        noTaskSelected.classList.add('hidden');
+        taskForm.classList.remove('hidden');
+        
+        // 填充表单数据
+        document.getElementById('task-title').value = task.title;
+        document.getElementById('task-start-time').value = task.startTime;
+        document.getElementById('task-end-time').value = task.endTime;
+        document.getElementById('task-description').value = task.description || '';
+        document.getElementById('task-priority').value = task.priority;
+        document.getElementById('task-status').value = task.status;
+      } else {
+        // 隐藏任务详情表单
+        noTaskSelected.classList.remove('hidden');
+        taskForm.classList.add('hidden');
+      }
+    }
+    
+    // 初始化事件监听器
+    function initEventListeners() {
+      // 日历导航
+      document.getElementById('prev-month').addEventListener('click', () => {
+        currentDate.setMonth(currentDate.getMonth() - 1);
+        renderCalendar();
+      });
+      
+      document.getElementById('next-month').addEventListener('click', () => {
+        currentDate.setMonth(currentDate.getMonth() + 1);
+        renderCalendar();
+      });
+      
+      // 日期导航
+      document.getElementById('prev-day').addEventListener('click', () => {
+        selectedDate.setDate(selectedDate.getDate() - 1);
+        renderCalendar();
+        renderTasks();
+      });
+      
+      document.getElementById('next-day').addEventListener('click', () => {
+        selectedDate.setDate(selectedDate.getDate() + 1);
+        renderCalendar();
+        renderTasks();
+      });
+      
+      document.getElementById('today-btn').addEventListener('click', () => {
+        selectedDate = new Date();
+        currentDate = new Date();
+        renderCalendar();
+        renderTasks();
+      });
+      
+      // 添加任务按钮
+      document.getElementById('add-task-btn').addEventListener('click', () => {
+        // 重置表单
+        document.getElementById('new-task-title').value = '';
+        document.getElementById('new-task-start-time').value = '09:00';
+        document.getElementById('new-task-end-time').value = '10:00';
+        document.getElementById('new-task-description').value = '';
+        document.getElementById('new-task-priority').value = 'medium';
+        
+        // 显示模态框
+        addTaskModal.classList.remove('hidden');
+      });
+      
+      // 关闭模态框按钮
+      document.getElementById('close-modal-btn').addEventListener('click', () => {
+        addTaskModal.classList.add('hidden');
+      });
+      
+      document.getElementById('cancel-task-btn').addEventListener('click', () => {
+        addTaskModal.classList.add('hidden');
+      });
+      
+      // 确认添加任务按钮
+      document.getElementById('confirm-task-btn').addEventListener('click', () => {
+        addNewTask();
+      });
+      
+      // 保存任务按钮
+      document.getElementById('save-task-btn').addEventListener('click', () => {
+        saveTask();
+      });
+      
+      // 删除任务按钮
+      document.getElementById('delete-task-btn').addEventListener('click', () => {
+        deleteTask();
+      });
+      
+      // 关闭冲突提示模态框按钮
+      document.getElementById('close-conflict-modal-btn').addEventListener('click', () => {
+        conflictModal.classList.add('hidden');
+      });
+      
+      // 忽略冲突按钮
+      document.getElementById('ignore-conflict-btn').addEventListener('click', () => {
+        conflictModal.classList.add('hidden');
+        saveTask(true);
+      });
+      
+      // 调整时间按钮
+      document.getElementById('adjust-time-btn').addEventListener('click', () => {
+        conflictModal.classList.add('hidden');
+      });
+      
+      // 关闭自动识别提示模态框按钮
+      document.getElementById('close-auto-detect-modal-btn').addEventListener('click', () => {
+        autoDetectModal.classList.add('hidden');
+      });
+      
+      // 拒绝自动识别按钮
+      document.getElementById('reject-detection-btn').addEventListener('click', () => {
+        autoDetectModal.classList.add('hidden');
+      });
+      
+      // 接受自动识别按钮
+      document.getElementById('accept-detection-btn').addEventListener('click', () => {
+        acceptDetectedTask();
+      });
+      
+      // 搜索框
+      searchInput.addEventListener('input', debounce(handleSearch, 300));
+      
+      // 视图切换按钮
+      document.getElementById('view-toggle').addEventListener('click', toggleView);
+      
+      // 设置按钮
+      document.getElementById('settings-btn').addEventListener('click', openSettings);
+    }
+    
+    // 添加新任务
+    function addNewTask() {
+      const title = document.getElementById('new-task-title').value.trim();
+      const startTime = document.getElementById('new-task-start-time').value;
+      const endTime = document.getElementById('new-task-end-time').value;
+      const description = document.getElementById('new-task-description').value.trim();
+      const priority = document.getElementById('new-task-priority').value;
+      
+      // 验证输入
+      if (!title) {
+        alert('请输入任务标题');
+        return;
+      }
+      
+      if (!startTime || !endTime) {
+        alert('请选择开始和结束时间');
+        return;
+      }
+      
+      if (startTime >= endTime) {
+        alert('结束时间必须晚于开始时间');
+        return;
+      }
+      
+      // 检查时间冲突
+      const dateStr = formatDate(selectedDate);
+      const hasConflict = checkTimeConflict(dateStr, startTime, endTime);
+      
+      if (hasConflict) {
+        // 显示冲突提示
+        showConflictModal(dateStr, startTime, endTime);
+        return;
+      }
+      
+      // 创建新任务
+      const newTask = {
+        id: generateId(),
+        date: dateStr,
+        title,
+        startTime,
+        endTime,
+        description,
+        priority,
+        status: 'pending'
+      };
+      
+      // 添加任务
+      tasks.push(newTask);
+      
+      // 保存到本地存储
+      saveTasksToLocalStorage();
+      
+      // 更新视图
+      renderTasks();
+      
+      // 关闭模态框
+      addTaskModal.classList.add('hidden');
+      
+      // 选中新添加的任务
+      selectTask(newTask.id);
+    }
+    
+    // 保存任务
+    function saveTask(ignoreConflict = false) {
+      if (!selectedTaskId) return;
+      
+      const taskIndex = tasks.findIndex(t => t.id === selectedTaskId);
+      if (taskIndex === -1) return;
+      
+      // 获取表单数据
+      const title = document.getElementById('task-title').value.trim();
+      const startTime = document.getElementById('task-start-time').value;
+      const endTime = document.getElementById('task-end-time').value;
+      const description = document.getElementById('task-description').value.trim();
+      const priority = document.getElementById('task-priority').value;
+      const status = document.getElementById('task-status').value;
+      
+      // 验证输入
+      if (!title) {
+        alert('请输入任务标题');
+        return;
+      }
+      
+      if (!startTime || !endTime) {
+        alert('请选择开始和结束时间');
+        return;
+      }
+      
+      if (startTime >= endTime) {
+        alert('结束时间必须晚于开始时间');
+        return;
+      }
+      
+      // 检查时间冲突（忽略当前任务）
+      const dateStr = formatDate(selectedDate);
+      const hasConflict = checkTimeConflict(dateStr, startTime, endTime, selectedTaskId);
+      
+      if (hasConflict && !ignoreConflict) {
+        // 显示冲突提示
+        showConflictModal(dateStr, startTime, endTime, selectedTaskId);
+        return;
+      }
+      
+      // 更新任务
+      tasks[taskIndex] = {
+        ...tasks[taskIndex],
+        title,
+        startTime,
+        endTime,
+        description,
+        priority,
+        status
+      };
+      
+      // 保存到本地存储
+      saveTasksToLocalStorage();
+      
+      // 更新视图
+      renderTasks();
+    }
+    
+    // 删除任务
+    function deleteTask() {
+      if (!selectedTaskId) return;
+      
+      if (confirm('确定要删除这个任务吗？')) {
+        // 删除任务
+        tasks = tasks.filter(task => task.id !== selectedTaskId);
+        
+        // 保存到本地存储
+        saveTasksToLocalStorage();
+        
+        // 更新视图
+        renderTasks();
+        
+        // 取消选择任务
+        selectedTaskId = null;
+        noTaskSelected.classList.remove('hidden');
+        taskForm.classList.add('hidden');
+      }
+    }
+    
+    // 检查时间冲突
+    function checkTimeConflict(date, startTime, endTime, excludeTaskId = null) {
+      const conflictingTasks = tasks.filter(task => {
+        // 排除当前任务
+        if (task.id === excludeTaskId) return false;
+        
+        // 检查日期是否相同
+        if (task.date !== date) return false;
+        
+        // 检查时间是否重叠
+        return (startTime < task.endTime && endTime > task.startTime);
+      });
+      
+      return conflictingTasks.length > 0;
+    }
+    
+    // 显示冲突提示模态框
+    function showConflictModal(date, startTime, endTime, excludeTaskId = null) {
+      // 获取冲突的任务
+      const conflictingTasks = tasks.filter(task => {
+        // 排除当前任务
+        if (task.id === excludeTaskId) return false;
+        
+        // 检查日期是否相同
+        if (task.date !== date) return false;
+        
+        // 检查时间是否重叠
+        return (startTime < task.endTime && endTime > task.startTime);
+      });
+      
+      // 清空冲突任务列表
+      conflictingTasksList.innerHTML = '';
+      
+      // 添加冲突任务到列表
+      conflictingTasks.forEach(task => {
+        const taskElement = document.createElement('div');
+        taskElement.className = `p-3 rounded-lg bg-white shadow-sm priority-${task.priority}`;
+        taskElement.innerHTML = `
+          <div class="font-medium">${task.title}</div>
+          <div class="text-sm text-gray-500">${task.startTime} - ${task.endTime}</div>
+        `;
+        conflictingTasksList.appendChild(taskElement);
+      });
+      
+      // 显示模态框
+      conflictModal.classList.remove('hidden');
+    }
+    
+    // 处理搜索
+    function handleSearch() {
+      const searchTerm = searchInput.value.trim();
+      
+      if (!searchTerm) return;
+      
+      // 检查是否是日期格式（YYYY-MM-DD 或 YYYYMMDD）
+      const dateMatch = searchTerm.match(/(\d{4})[-/]?(\d{1,2})[-/]?(\d{1,2})/);
+      
+      if (dateMatch) {
+        // 解析日期
+        const year = parseInt(dateMatch[1]);
+        const month = parseInt(dateMatch[2]) - 1; // 月份从0开始
+        const day = parseInt(dateMatch[3]);
+        
+        const date = new Date(year, month, day);
+        
+        // 检查日期是否有效
+        if (!isNaN(date.getTime())) {
+          selectedDate = date;
+          currentDate = new Date(date);
+          renderCalendar();
+          renderTasks();
+          return;
+        }
+      }
+      
+      // 检查是否包含日期（如"20250323做家教"）
+      const taskWithDateMatch = searchTerm.match(/(\d{8})(.+)/);
+      
+      if (taskWithDateMatch) {
+        const dateStr = taskWithDateMatch[1];
+        const taskTitle = taskWithDateMatch[2].trim();
+        
+        // 解析日期
+        const year = parseInt(dateStr.substring(0, 4));
+        const month = parseInt(dateStr.substring(4, 6)) - 1; // 月份从0开始
+        const day = parseInt(dateStr.substring(6, 8));
+        
+        const date = new Date(year, month, day);
+        
+        // 检查日期是否有效
+        if (!isNaN(date.getTime()) && taskTitle) {
+          // 显示自动识别提示
+          document.getElementById('detected-task-title').textContent = taskTitle;
+          document.getElementById('detected-task-date').textContent = formatDateForDisplay(date);
+          
+          // 保存检测到的任务信息
+          autoDetectModal.dataset.date = formatDate(date);
+          autoDetectModal.dataset.title = taskTitle;
+          
+          // 显示模态框
+          autoDetectModal.classList.remove('hidden');
+          
+          // 清空搜索框
+          searchInput.value = '';
+          
+          return;
+        }
+      }
+      
+      // 搜索任务标题
+      const matchedTasks = tasks.filter(task => 
+        task.title.toLowerCase().includes(searchTerm.toLowerCase())
+      );
+      
+      if (matchedTasks.length > 0) {
+        // 跳转到第一个匹配任务的日期
+        const firstMatch = matchedTasks[0];
+        const taskDate = new Date(firstMatch.date);
+        
+        selectedDate = taskDate;
+        currentDate = new Date(taskDate);
+        renderCalendar();
+        renderTasks();
+        
+        // 选中匹配的任务
+        selectTask(firstMatch.id);
+      }
+    }
+    
+    // 接受自动识别的任务
+    function acceptDetectedTask() {
+      const date = autoDetectModal.dataset.date;
+      const title = autoDetectModal.dataset.title;
+      
+      if (date && title) {
+        // 解析日期
+        const taskDate = new Date(date);
+        
+        // 设置选中日期
+        selectedDate = taskDate;
+        currentDate = new Date(taskDate);
+        renderCalendar();
+        renderTasks();
+        
+        // 关闭模态框
+        autoDetectModal.classList.add('hidden');
+        
+        // 打开添加任务模态框并填充数据
+        document.getElementById('new-task-title').value = title;
+        document.getElementById('new-task-start-time').value = '09:00';
+        document.getElementById('new-task-end-time').value = '10:00';
+        document.getElementById('new-task-description').value = '';
+        document.getElementById('new-task-priority').value = 'medium';
+        
+        addTaskModal.classList.remove('hidden');
+      }
+    }
+    
+    // 初始化完成度图表
+    function initCompletionChart() {
+      const ctx = document.getElementById('completion-chart').getContext('2d');
+      
+      completionChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: [],
+          datasets: [{
+            label: '完成度',
+            data: [],
+            borderColor: '#3b82f6',
+            backgroundColor: 'rgba(59, 130, 246, 0.1)',
+            tension: 0.4,
+            fill: true
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            y: {
+              beginAtZero: true,
+              max: 100,
+              ticks: {
+                callback: function(value) {
+                  return value + '%';
+                }
+              }
+            }
+          },
+          plugins: {
+            tooltip: {
+              callbacks: {
+                label: function(context) {
+                  return `完成度: ${context.parsed.y}%`;
+                }
+              }
+            }
+          }
+        }
+      });
+      
+      updateCompletionChart();
+    }
+    
+    // 更新完成度图表
+    function updateCompletionChart() {
+      // 获取过去7天的日期
+      const dates = [];
+      const completionRates = [];
+      
+      for (let i = 6; i >= 0; i--) {
+        const date = new Date();
+        date.setDate(date.getDate() - i);
+        
+        const dateStr = formatDate(date);
+        const dateLabel = formatDateForChart(date);
+        
+        // 获取当天的任务
+        const dayTasks = tasks.filter(task => task.date === dateStr);
+        
+        // 计算完成度
+        if (dayTasks.length === 0) {
+          completionRates.push(0);
+        } else {
+          const completedTasks = dayTasks.filter(task => task.status === 'completed');
+          const completionRate = Math.round((completedTasks.length / dayTasks.length) * 100);
+          completionRates.push(completionRate);
+        }
+        
+        dates.push(dateLabel);
+      }
+      
+      // 更新图表数据
+      completionChart.data.labels = dates;
+      completionChart.data.datasets[0].data = completionRates;
+      completionChart.update();
+    }
+    
+    // 切换视图
+    function toggleView() {
+      const viewToggle = document.getElementById('view-toggle');
+      const icon = viewToggle.querySelector('i');
+      
+      // 切换图标
+      if (icon.classList.contains('fa-th-large')) {
+        icon.classList.remove('fa-th-large');
+        icon.classList.add('fa-list');
+        
+        // 切换到列表视图
+        document.querySelector('.lg\\:col-span-2').classList.add('list-view');
+      } else {
+        icon.classList.remove('fa-list');
+        icon.classList.add('fa-th-large');
+        
+        // 切换到时间轴视图
+        document.querySelector('.lg\\:col-span-2').classList.remove('list-view');
+      }
+      
+      // 重新渲染任务
+      renderTasks();
+    }
+    
+    // 打开设置
+    function openSettings() {
+      alert('设置功能正在开发中，敬请期待！');
+    }
+    
+    // 工具函数：格式化日期为YYYY-MM-DD
+    function formatDate(date) {
+      const year = date.getFullYear();
+      const month = String(date.getMonth() + 1).padStart(2, '0');
+      const day = String(date.getDate()).padStart(2, '0');
+      
+      return `${year}-${month}-${day}`;
+    }
+    
+    // 工具函数：格式化日期为显示格式
+    function formatDateForDisplay(date) {
+      const year = date.getFullYear();
+      const month = date.getMonth() + 1;
+      const day = date.getDate();
+      const weekDays = ['日', '一', '二', '三', '四', '五', '六'];
+      const weekDay = weekDays[date.getDay()];
+      
+      return `${year}年${month}月${day}日（星期${weekDay}）`;
+    }
+    
+    // 工具函数：格式化日期为图表显示格式
+    function formatDateForChart(date) {
+      const month = date.getMonth() + 1;
+      const day = date.getDate();
+      
+      return `${month}/${day}`;
+    }
+    
+    // 工具函数：检查两个日期是否是同一天
+    function isSameDay(date1, date2) {
+      return (
+        date1.getFullYear() === date2.getFullYear() &&
+        date1.getMonth() === date2.getMonth() &&
+        date1.getDate() === date2.getDate()
+      );
+    }
+    
+    // 工具函数：生成唯一ID
+    function generateId() {
+      return Date.now().toString(36) + Math.random().toString(36).substr(2, 5);
+    }
+    
+    // 工具函数：保存任务到本地存储
+    function saveTasksToLocalStorage() {
+      localStorage.setItem('tasks', JSON.stringify(tasks));
+    }
+    
+    // 工具函数：获取优先级颜色
+    function getPriorityColor(priority) {
+      switch (priority) {
+        case 'high': return 'danger';
+        case 'medium': return 'warning';
+        case 'low': return 'success';
+        default: return 'primary';
+      }
+    }
+    
+    // 工具函数：获取状态类
+    function getStatusClass(status) {
+      switch (status) {
+        case 'completed': return 'bg-green-100 text-green-800';
+        case 'in-progress': return 'bg-blue-100 text-blue-800';
+        case 'pending': return 'bg-gray-100 text-gray-800';
+        default: return 'bg-gray-100 text-gray-800';
+      }
+    }
+    
+    // 工具函数：获取状态文本
+    function getStatusText(status) {
+      switch (status) {
+        case 'completed': return '已完成';
+        case 'in-progress': return '进行中';
+        case 'pending': return '待完成';
+        default: return '待完成';
+      }
+    }
+    
+    // 工具函数：防抖
+    function debounce(func, wait) {
+      let timeout;
+      return function() {
+        const context = this;
+        const args = arguments;
+        clearTimeout(timeout);
+        timeout = setTimeout(() => {
+          func.apply(context, args);
+        }, wait);
+      };
+    }
+    
+    // 初始化应用
+    document.addEventListener('DOMContentLoaded', initApp);
+  </script>
+
+
+</body></html>
